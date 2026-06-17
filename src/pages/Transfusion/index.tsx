@@ -4,8 +4,8 @@ import { HeartHandshake, Search, Plus, Filter, Clock, AlertTriangle, FileText, C
 import Pagination from '@/components/Common/Pagination';
 import Modal from '@/components/Common/Modal';
 import ActionButton from '@/components/Common/ActionButton';
-import { cn, formatDateTime, getBloodTypeName, getComponentTypeName, getRhTypeName, getUrgencyName } from '@/utils';
-import type { BloodRequest } from '@/types';
+import { cn, formatDateTime, getBloodTypeName, getComponentTypeName, getRhTypeName, getUrgencyName, generateRequestNo, generateIssueNo, generateId } from '@/utils';
+import type { BloodRequest, BloodType, RhType, BloodComponentType, Urgency, BloodIssueItem } from '@/types';
 
 const statusMap: Record<string, { label: string; className: string }> = {
   pending: { label: '待审核', className: 'tag-warning' },
@@ -23,7 +23,7 @@ const urgencyColors: Record<string, string> = {
 };
 
 export default function Transfusion() {
-  const { requests, issues, inventory, addIssue, updateRequest } = useAppStore();
+  const { requests, issues, inventory, components, addIssue, updateRequest, addRequest, issueComponents } = useAppStore();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [urgencyFilter, setUrgencyFilter] = useState('all');
@@ -34,6 +34,81 @@ export default function Transfusion() {
   const [issueModal, setIssueModal] = useState(false);
   const [detailModal, setDetailModal] = useState(false);
   const [selected, setSelected] = useState<BloodRequest | null>(null);
+
+  const [applyForm, setApplyForm] = useState({
+    hospital: '北京协和医院',
+    department: '急诊科',
+    patientName: '',
+    patientGender: 'male' as 'male' | 'female',
+    patientAge: 45,
+    diagnosis: '',
+    urgency: 'normal' as Urgency,
+    bloodType: 'A' as BloodType,
+    rhType: 'positive' as RhType,
+    componentType: 'RBC' as BloodComponentType,
+    units: 2,
+    requestDoctor: '张医生',
+    requestPhone: '13800138000',
+  });
+
+  const [issueForm, setIssueForm] = useState({
+    operator: '金发血员',
+    receiver: '',
+  });
+
+  const [selectedInventory, setSelectedInventory] = useState<string[]>([]);
+
+  const resetApplyForm = () => {
+    setApplyForm({
+      hospital: '北京协和医院',
+      department: '急诊科',
+      patientName: '',
+      patientGender: 'male',
+      patientAge: 45,
+      diagnosis: '',
+      urgency: 'normal',
+      bloodType: 'A',
+      rhType: 'positive',
+      componentType: 'RBC',
+      units: 2,
+      requestDoctor: '张医生',
+      requestPhone: '13800138000',
+    });
+    setSelectedInventory([]);
+  };
+
+  const handleSubmitRequest = () => {
+    if (!applyForm.patientName || !applyForm.diagnosis) {
+      alert('请填写患者姓名和临床诊断');
+      return;
+    }
+    const volumePerUnit = applyForm.componentType === 'PLT' ? 200 : applyForm.componentType === 'CRY' ? 20 : 200;
+    const newRequest: BloodRequest = {
+      id: generateId('req_'),
+      requestNo: generateRequestNo(),
+      hospital: applyForm.hospital,
+      department: applyForm.department,
+      patientName: applyForm.patientName,
+      patientGender: applyForm.patientGender,
+      patientAge: applyForm.patientAge,
+      diagnosis: applyForm.diagnosis,
+      bloodType: applyForm.bloodType,
+      rhType: applyForm.rhType,
+      componentType: applyForm.componentType,
+      componentTypeName: getComponentTypeName(applyForm.componentType),
+      volume: applyForm.units * volumePerUnit,
+      units: applyForm.units,
+      urgency: applyForm.urgency,
+      requestTime: formatDateTime(new Date()),
+      requestDoctor: applyForm.requestDoctor,
+      requestPhone: applyForm.requestPhone,
+      status: 'pending',
+    };
+    addRequest(newRequest);
+    resetApplyForm();
+    setApplyModal(false);
+    setPage(1);
+  };
 
   const filtered = useMemo(() => {
     return requests.filter((r) => {
@@ -66,6 +141,52 @@ export default function Transfusion() {
       });
     }
     setMatchModal(false);
+  };
+
+  const handleConfirmIssue = () => {
+    if (!selected || !issueForm.receiver) {
+      alert('请填写收血人');
+      return;
+    }
+    const availableInventory = inventory.filter(
+      (i) => i.componentType === selected.componentType && i.bloodType === selected.bloodType && i.status !== 'expired'
+    );
+    const toIssue = availableInventory.slice(0, selected.units);
+    if (toIssue.length < selected.units) {
+      alert(`库存不足！当前可用 ${toIssue.length} U，需要 ${selected.units} U`);
+      return;
+    }
+    const issueItems: BloodIssueItem[] = toIssue.map((inv) => {
+      const comp = components.find((c) => c.id === inv.componentId);
+      return {
+        componentId: inv.componentId,
+        componentNo: inv.componentNo,
+        componentType: inv.componentType,
+        componentTypeName: inv.componentTypeName,
+        bloodType: inv.bloodType,
+        volume: inv.volume,
+      };
+    });
+    const newIssue = {
+      id: generateId('issue_'),
+      issueNo: generateIssueNo(),
+      requestId: selected.id,
+      requestNo: selected.requestNo,
+      hospital: selected.hospital,
+      patientName: selected.patientName,
+      issueTime: formatDateTime(new Date()),
+      operator: issueForm.operator,
+      receiver: issueForm.receiver,
+      components: issueItems,
+      totalVolume: issueItems.reduce((sum, it) => sum + it.volume, 0),
+      totalUnits: issueItems.length,
+    };
+    addIssue(newIssue);
+    updateRequest(selected.id, { status: 'issued' });
+    issueComponents(toIssue.map((i) => i.componentId));
+    setIssueModal(false);
+    setSelected(null);
+    setIssueForm({ operator: '金发血员', receiver: '' });
   };
 
   return (
@@ -195,24 +316,55 @@ export default function Transfusion() {
         <Pagination current={page} total={filtered.length} pageSize={pageSize} onChange={setPage} />
       </div>
 
-      <Modal open={applyModal} onClose={() => setApplyModal(false)} title="新增用血申请" size="2xl" footer={<><button className="btn btn-secondary" onClick={() => setApplyModal(false)}>取消</button><button className="btn btn-primary">提交申请</button></>}>
+      <Modal open={applyModal} onClose={() => { setApplyModal(false); resetApplyForm(); }} title="新增用血申请" size="2xl" footer={<><button className="btn btn-secondary" onClick={() => { setApplyModal(false); resetApplyForm(); }}>取消</button><button className="btn btn-primary" onClick={handleSubmitRequest}>提交申请</button></>}>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Field label="申请医院 *"><select className="select">
+          <Field label="申请医院 *"><select className="select" value={applyForm.hospital} onChange={(e) => setApplyForm({ ...applyForm, hospital: e.target.value })}>
             {['北京协和医院', '北京大学第一医院', '北京大学人民医院', '北京朝阳医院', '北京天坛医院'].map((h) => (<option key={h}>{h}</option>))}
           </select></Field>
-          <Field label="申请科室 *"><select className="select">
+          <Field label="申请科室 *"><select className="select" value={applyForm.department} onChange={(e) => setApplyForm({ ...applyForm, department: e.target.value })}>
             {['急诊科', 'ICU', '外科', '内科', '妇产科', '血液科', '肿瘤科'].map((d) => (<option key={d}>{d}</option>))}
           </select></Field>
-          <Field label="患者姓名 *"><input className="input" placeholder="请输入患者姓名" /></Field>
+          <Field label="患者姓名 *"><input className="input" placeholder="请输入患者姓名" value={applyForm.patientName} onChange={(e) => setApplyForm({ ...applyForm, patientName: e.target.value })} /></Field>
           <Field label="性别 / 年龄 *">
-            <div className="flex gap-2"><select className="select flex-1"><option>男</option><option>女</option></select><input type="number" className="input flex-1" placeholder="年龄" defaultValue={45} /></div>
+            <div className="flex gap-2">
+              <select className="select flex-1" value={applyForm.patientGender} onChange={(e) => setApplyForm({ ...applyForm, patientGender: e.target.value as 'male' | 'female' })}>
+                <option value="male">男</option><option value="female">女</option>
+              </select>
+              <input type="number" className="input flex-1" placeholder="年龄" value={applyForm.patientAge} onChange={(e) => setApplyForm({ ...applyForm, patientAge: Number(e.target.value) })} />
+            </div>
           </Field>
-          <Field label="临床诊断 *"><input className="input" placeholder="如：急性失血、消化道出血等" /></Field>
-          <Field label="紧急程度 *"><select className="select"><option>普通</option><option>加急</option><option>紧急（抢救用）</option></select></Field>
-          <Field label="ABO血型 *"><select className="select">{(['A','B','O','AB'] as const).map((b) => (<option key={b}>{getBloodTypeName(b)}</option>))}</select></Field>
-          <Field label="Rh血型 *"><select className="select"><option>RhD 阳性(+)</option><option>RhD 阴性(-)</option></select></Field>
-          <Field label="血液成分 *"><select className="select">{(['RBC','FFP','PLT','CRY'] as const).map((t) => (<option key={t}>{getComponentTypeName(t)}</option>))}</select></Field>
-          <Field label="申请数量 *"><div className="flex gap-2"><input type="number" className="input flex-1" defaultValue={2} /><span className="flex items-center text-sm text-slate-500">单位 (U)</span></div></Field>
+          <Field label="临床诊断 *"><input className="input" placeholder="如：急性失血、消化道出血等" value={applyForm.diagnosis} onChange={(e) => setApplyForm({ ...applyForm, diagnosis: e.target.value })} /></Field>
+          <Field label="紧急程度 *">
+            <select className="select" value={applyForm.urgency} onChange={(e) => setApplyForm({ ...applyForm, urgency: e.target.value as Urgency })}>
+              <option value="normal">普通</option>
+              <option value="urgent">加急</option>
+              <option value="emergency">紧急（抢救用）</option>
+            </select>
+          </Field>
+          <Field label="ABO血型 *">
+            <select className="select" value={applyForm.bloodType} onChange={(e) => setApplyForm({ ...applyForm, bloodType: e.target.value as BloodType })}>
+              {(['A','B','O','AB'] as const).map((b) => (<option key={b}>{getBloodTypeName(b)}</option>))}
+            </select>
+          </Field>
+          <Field label="Rh血型 *">
+            <select className="select" value={applyForm.rhType} onChange={(e) => setApplyForm({ ...applyForm, rhType: e.target.value as RhType })}>
+              <option value="positive">RhD 阳性(+)</option>
+              <option value="negative">RhD 阴性(-)</option>
+            </select>
+          </Field>
+          <Field label="血液成分 *">
+            <select className="select" value={applyForm.componentType} onChange={(e) => setApplyForm({ ...applyForm, componentType: e.target.value as BloodComponentType })}>
+              {(['RBC','FFP','PLT','CRY'] as const).map((t) => (<option key={t}>{getComponentTypeName(t)}</option>))}
+            </select>
+          </Field>
+          <Field label="申请数量 *">
+            <div className="flex gap-2">
+              <input type="number" className="input flex-1" value={applyForm.units} min={1} onChange={(e) => setApplyForm({ ...applyForm, units: Number(e.target.value) })} />
+              <span className="flex items-center text-sm text-slate-500">单位 (U)</span>
+            </div>
+          </Field>
+          <Field label="申请医生"><input className="input" value={applyForm.requestDoctor} onChange={(e) => setApplyForm({ ...applyForm, requestDoctor: e.target.value })} /></Field>
+          <Field label="联系电话"><input className="input" value={applyForm.requestPhone} onChange={(e) => setApplyForm({ ...applyForm, requestPhone: e.target.value })} /></Field>
         </div>
       </Modal>
 
@@ -262,7 +414,7 @@ export default function Transfusion() {
         )}
       </Modal>
 
-      <Modal open={issueModal} onClose={() => setIssueModal(false)} title="确认发血" size="2xl" footer={<><button className="btn btn-secondary" onClick={() => setIssueModal(false)}>取消</button><button className="btn btn-success">确认发血</button></>}>
+      <Modal open={issueModal} onClose={() => setIssueModal(false)} title="确认发血" size="2xl" footer={<><button className="btn btn-secondary" onClick={() => setIssueModal(false)}>取消</button><button className="btn btn-success" onClick={handleConfirmIssue}>确认发血</button></>}>
         {selected && (
           <div className="space-y-5">
             <div className="p-5 rounded-xl bg-gradient-to-r from-success-50 to-info-50 border border-success-200">
@@ -314,10 +466,10 @@ export default function Transfusion() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <Field label="发血人"><select className="select">
+              <Field label="发血人 *"><select className="select" value={issueForm.operator} onChange={(e) => setIssueForm({ ...issueForm, operator: e.target.value })}>
                 {['金发血员', '李发血员', '张发血员', '刘发血员'].map((n) => (<option key={n}>{n}</option>))}
               </select></Field>
-              <Field label="收血人/取血人"><input className="input" placeholder="取血人签字" /></Field>
+              <Field label="收血人/取血人 *"><input className="input" placeholder="取血人签字" value={issueForm.receiver} onChange={(e) => setIssueForm({ ...issueForm, receiver: e.target.value })} /></Field>
             </div>
 
             <div className="p-4 rounded-xl bg-warning-50 border border-warning-200 flex items-start gap-3">

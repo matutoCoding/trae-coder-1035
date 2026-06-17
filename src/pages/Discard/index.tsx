@@ -5,7 +5,7 @@ import Pagination from '@/components/Common/Pagination';
 import Modal from '@/components/Common/Modal';
 import ActionButton from '@/components/Common/ActionButton';
 import { cn, formatDateTime, getBloodTypeName, getComponentTypeName, getDiscardTypeName, getRhTypeName, generateDiscardNo, generateId } from '@/utils';
-import type { DiscardRecord } from '@/types';
+import type { DiscardRecord, BloodComponent } from '@/types';
 import { ResponsiveContainer, LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
 
 const typeColors: Record<string, string> = {
@@ -26,7 +26,7 @@ const DISCARD_COLORS = ['#64748B', '#C8102E', '#D97706', '#2563EB'];
 type TabKey = 'list' | 'approval' | 'records' | 'report';
 
 export default function Discard() {
-  const { discards, monthlyStats, addDiscard, updateDiscard, inventory } = useAppStore();
+  const { discards, monthlyStats, addDiscard, updateDiscard, inventory, components, discardComponents, updateInventory } = useAppStore();
   const [activeTab, setActiveTab] = useState<TabKey>('list');
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
@@ -37,6 +37,24 @@ export default function Discard() {
   const [applyModal, setApplyModal] = useState(false);
   const [detailModal, setDetailModal] = useState(false);
   const [selected, setSelected] = useState<DiscardRecord | null>(null);
+
+  const [discardForm, setDiscardForm] = useState<{
+    componentId: string;
+    discardType: 'expired' | 'quality' | 'abnormal' | 'other';
+    reason: string;
+    applicant: string;
+  }>({
+    componentId: '',
+    discardType: 'expired',
+    reason: '',
+    applicant: '库管员王',
+  });
+
+  const availableComponents = components.filter((c) => c.status === 'in_stock');
+
+  const selectedComponent = discardForm.componentId
+    ? components.find((c) => c.id === discardForm.componentId)
+    : null;
 
   const tabs = [
     { k: 'list', l: '报废申请列表' },
@@ -65,6 +83,72 @@ export default function Discard() {
     name: getDiscardTypeName(t),
     value: discards.filter((d) => d.discardType === t && d.status === 'approved').length,
   }));
+
+  const resetDiscardForm = () => {
+    setDiscardForm({
+      componentId: '',
+      discardType: 'expired',
+      reason: '',
+      applicant: '库管员王',
+    });
+  };
+
+  const handleSubmitDiscard = () => {
+    if (!discardForm.componentId) {
+      alert('请选择要报废的血液成分');
+      return;
+    }
+    if (!discardForm.reason.trim()) {
+      alert('请填写报废原因');
+      return;
+    }
+
+    const comp = selectedComponent;
+    if (!comp) return;
+
+    const now = new Date().toISOString();
+    const discardRecord: DiscardRecord = {
+      id: generateId('disc_'),
+      discardNo: generateDiscardNo(),
+      componentId: comp.id,
+      componentNo: comp.componentNo,
+      componentType: comp.componentType,
+      componentTypeName: comp.componentTypeName,
+      bloodType: comp.bloodType,
+      rhType: comp.rhType,
+      volume: comp.volume,
+      discardType: discardForm.discardType,
+      discardTypeName: getDiscardTypeName(discardForm.discardType),
+      reason: discardForm.reason,
+      applicant: discardForm.applicant,
+      applyTime: now,
+      status: 'pending',
+    };
+
+    addDiscard(discardRecord);
+    setApplyModal(false);
+    resetDiscardForm();
+  };
+
+  const handleApproveDiscard = (record: DiscardRecord) => {
+    updateDiscard(record.id, {
+      status: 'approved',
+      approver: '刘主任',
+      approvalTime: formatDateTime(new Date()),
+      approvalComment: '同意报废',
+    });
+    discardComponents([record.componentId]);
+    updateInventory();
+  };
+
+  const handleRejectDiscard = (record: DiscardRecord) => {
+    updateDiscard(record.id, {
+      status: 'rejected',
+      approver: '刘主任',
+      approvalTime: formatDateTime(new Date()),
+      approvalComment: '请补充材料',
+    });
+  };
 
   return (
     <div className="page-container">
@@ -333,8 +417,8 @@ export default function Discard() {
                             <ActionButton actions={[
                               { key: 'view', label: '查看详情', icon: 'view', onClick: () => { setSelected(d); setDetailModal(true); } },
                               ...(activeTab === 'approval' || d.status === 'pending' ? [
-                                { key: 'approve', label: '审批通过', customIcon: <CheckCircle2 className="w-4 h-4" />, onClick: () => updateDiscard(d.id, { status: 'approved', approver: '刘主任', approvalTime: formatDateTime(new Date()), approvalComment: '同意报废' }) },
-                                { key: 'reject', label: '拒绝', customIcon: <XCircle className="w-4 h-4" />, danger: true, onClick: () => updateDiscard(d.id, { status: 'rejected', approver: '刘主任', approvalTime: formatDateTime(new Date()), approvalComment: '请补充材料' }) },
+                                { key: 'approve', label: '审批通过', customIcon: <CheckCircle2 className="w-4 h-4" />, onClick: () => handleApproveDiscard(d) },
+                                { key: 'reject', label: '拒绝', customIcon: <XCircle className="w-4 h-4" />, danger: true, onClick: () => handleRejectDiscard(d) },
                               ] : []),
                               ...(d.status === 'approved' ? [{ key: 'print', label: '打印单', customIcon: <FileText className="w-4 h-4" />, onClick: () => {} }] : []),
                             ]} />
@@ -353,25 +437,56 @@ export default function Discard() {
         )}
       </div>
 
-      <Modal open={applyModal} onClose={() => setApplyModal(false)} title="新增报废申请" size="xl" footer={<>
-        <button className="btn btn-secondary" onClick={() => setApplyModal(false)}>取消</button>
-        <button className="btn btn-primary" onClick={() => { addDiscard({ id: generateId('disc_'), discardNo: generateDiscardNo(), componentId: 'comp_1', componentNo: 'RBC20260656789', componentType: 'RBC', componentTypeName: '红细胞悬液', bloodType: 'A', rhType: 'positive', volume: 200, discardType: 'expired', discardTypeName: '过期报废', reason: '超过有效期自动报废', applicant: '库管员王', applyTime: formatDateTime(new Date()), status: 'pending' } as DiscardRecord); setApplyModal(false); }}>提交申请</button>
+      <Modal open={applyModal} onClose={() => { setApplyModal(false); resetDiscardForm(); }} title="新增报废申请" size="xl" footer={<>
+        <button className="btn btn-secondary" onClick={() => { setApplyModal(false); resetDiscardForm(); }}>取消</button>
+        <button className="btn btn-primary" onClick={handleSubmitDiscard}>提交申请</button>
       </>}>
         <div className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Field label="选择血液成分 *">
-              <select className="select">
-                {inventory.filter((i) => i.status !== 'normal').slice(0, 20).map((i) => (
-                  <option key={i.id}>{i.componentNo} - {i.componentTypeName} {getBloodTypeName(i.bloodType)} ({i.daysLeft <= 0 ? '已过期' : `剩余${i.daysLeft}天`})</option>
+              <select
+                className="select"
+                value={discardForm.componentId}
+                onChange={(e) =>
+                  setDiscardForm((prev) => ({ ...prev, componentId: e.target.value }))
+                }
+              >
+                <option value="">请选择要报废的血液成分</option>
+                {availableComponents.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.componentNo} - {c.componentTypeName} {getBloodTypeName(c.bloodType)} ({c.volume}ml)
+                  </option>
                 ))}
               </select>
             </Field>
             <Field label="报废类型 *">
-              <select className="select">
-                {(['expired', 'quality', 'abnormal', 'other'] as const).map((t) => (<option key={t} value={t}>{getDiscardTypeName(t)}</option>))}
+              <select
+                className="select"
+                value={discardForm.discardType}
+                onChange={(e) =>
+                  setDiscardForm((prev) => ({
+                    ...prev,
+                    discardType: e.target.value as 'expired' | 'quality' | 'abnormal' | 'other',
+                  }))
+                }
+              >
+                {(['expired', 'quality', 'abnormal', 'other'] as const).map((t) => (
+                  <option key={t} value={t}>
+                    {getDiscardTypeName(t)}
+                  </option>
+                ))}
               </select>
             </Field>
-            <Field label="报废原因 *"><textarea className="input min-h-[80px] resize-none" placeholder="请详细描述报废原因" /></Field>
+            <Field label="报废原因 *">
+              <textarea
+                className="input min-h-[80px] resize-none"
+                placeholder="请详细描述报废原因"
+                value={discardForm.reason}
+                onChange={(e) =>
+                  setDiscardForm((prev) => ({ ...prev, reason: e.target.value }))
+                }
+              />
+            </Field>
             <Field label="附件（如有）">
               <div className="border-2 border-dashed border-slate-300 rounded-lg p-6 text-center text-sm text-slate-500 hover:border-primary-400 hover:bg-primary-50/30 cursor-pointer transition-colors">
                 <Plus className="w-6 h-6 mx-auto mb-2 text-slate-400" />
@@ -379,8 +494,40 @@ export default function Discard() {
                 <p className="text-xs mt-1">支持 jpg/png/pdf 格式，单个文件不超过 10MB</p>
               </div>
             </Field>
-            <Field label="申请人"><input className="input max-w-xs" defaultValue="库管员王" /></Field>
+            <Field label="申请人">
+              <input
+                className="input max-w-xs"
+                value={discardForm.applicant}
+                onChange={(e) =>
+                  setDiscardForm((prev) => ({ ...prev, applicant: e.target.value }))
+                }
+              />
+            </Field>
           </div>
+
+          {selectedComponent && (
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+              <p className="text-sm font-medium text-slate-700 mb-2">已选成分信息</p>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+                <div>
+                  <p className="text-xs text-slate-500">成分编号</p>
+                  <p className="font-mono font-semibold text-primary-600">{selectedComponent.componentNo}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-slate-500">成分类型</p>
+                  <p className="font-semibold text-slate-800">{selectedComponent.componentTypeName}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-slate-500">血型</p>
+                  <p className="font-semibold text-slate-800">{getBloodTypeName(selectedComponent.bloodType)} {getRhTypeName(selectedComponent.rhType)}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-slate-500">容量</p>
+                  <p className="font-semibold text-slate-800">{selectedComponent.volume} ml</p>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </Modal>
 

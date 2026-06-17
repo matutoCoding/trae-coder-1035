@@ -40,7 +40,8 @@ export type CollectionStatus =
   | 'testing'
   | 'separating'
   | 'qualified'
-  | 'unqualified';
+  | 'unqualified'
+  | 'separated';
 
 export interface BloodCollection {
   id: string;
@@ -225,4 +226,28 @@ export interface MonthlyStats {
   discardCount: number;
   discardVolume: number;
   inventoryCount: number;
+}
+
+export type TransferType = 'in' | 'out';
+export type TransferStatus = 'pending' | 'approved' | 'rejected' | 'completed';
+
+export interface TransferRecord {
+  id: string;
+  transferNo: string;
+  transferType: TransferType;
+  transferTypeName: string;
+  bloodType: BloodType;
+  rhType: RhType;
+  componentType: BloodComponentType;
+  componentTypeName: string;
+  units: number;
+  volume: number;
+  counterparty: string;
+  reason: string;
+  applicant: string;
+  applyTime: string;
+  status: TransferStatus;
+  approver?: string;
+  approvalTime?: string;
+  approvalComment?: string;
 }

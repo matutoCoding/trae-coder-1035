@@ -129,6 +129,17 @@ export function generateBloodBagNo(): string {
   return `BD${dateStr}${rand}`;
 }
 
+export function generateTransferNo(): string {
+  const now = new Date();
+  const dateStr = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+  const rand = String(Math.floor(Math.random() * 9000) + 1000);
+  return `DB${dateStr}${rand}`;
+}
+
+export function getTransferTypeName(type: string): string {
+  return type === 'in' ? '调入' : '调出';
+}
+
 export function addDays(date: string | Date, days: number): string {
   const d = typeof date === 'string' ? new Date(date) : new Date(date);
   d.setDate(d.getDate() + days);

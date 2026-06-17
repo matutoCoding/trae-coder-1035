@@ -20,8 +20,11 @@ import {
   getBloodTypeName,
   getComponentTypeName,
   getRhTypeName,
+  generateComponentNo,
+  generateId,
+  addDays,
 } from '@/utils';
-import type { BloodComponent } from '@/types';
+import type { BloodComponent, BloodCollection, BloodComponentType } from '@/types';
 
 const compTypeColors: Record<string, string> = {
   RBC: 'bg-red-100 text-red-700 border-red-200',
@@ -39,7 +42,7 @@ const statusMap: Record<string, { label: string; className: string }> = {
 };
 
 export default function Separation() {
-  const { components, collections } = useAppStore();
+  const { components, collections, addComponents, updateCollection, updateInventory } = useAppStore();
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [page, setPage] = useState(1);
@@ -48,6 +51,20 @@ export default function Separation() {
   const [viewModal, setViewModal] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [labelModal, setLabelModal] = useState(false);
+
+  const [separationModal, setSeparationModal] = useState(false);
+  const [selectedCollection, setSelectedCollection] = useState<BloodCollection | null>(null);
+  const [separationForm, setSeparationForm] = useState({
+    rbc: true,
+    ffp: true,
+    plt: false,
+    cry: false,
+    rbcVolume: 200,
+    ffpVolume: 200,
+    pltVolume: 50,
+    cryVolume: 10,
+    operator: '李技师',
+  });
 
   const filtered = useMemo(() => {
     return components.filter((c) => {
@@ -76,6 +93,75 @@ export default function Separation() {
   const qualifiedCols = collections.filter(
     (c) => c.status === 'qualified' || c.status === 'separating'
   );
+
+  const resetSeparationForm = () => {
+    setSeparationForm({
+      rbc: true,
+      ffp: true,
+      plt: false,
+      cry: false,
+      rbcVolume: 200,
+      ffpVolume: 200,
+      pltVolume: 50,
+      cryVolume: 10,
+      operator: '李技师',
+    });
+  };
+
+  const handleStartSeparation = (col: BloodCollection) => {
+    setSelectedCollection(col);
+    resetSeparationForm();
+    setSeparationModal(true);
+  };
+
+  const handleConfirmSeparation = () => {
+    if (!selectedCollection) return;
+
+    const newComponents: BloodComponent[] = [];
+    const now = new Date().toISOString();
+    const bloodType = selectedCollection.screeningBloodType || 'A';
+    const rhType = selectedCollection.rhType || 'positive';
+
+    const compConfig: { type: BloodComponentType; enabled: boolean; volume: number; days: number }[] = [
+      { type: 'RBC', enabled: separationForm.rbc, volume: separationForm.rbcVolume, days: 35 },
+      { type: 'FFP', enabled: separationForm.ffp, volume: separationForm.ffpVolume, days: 365 },
+      { type: 'PLT', enabled: separationForm.plt, volume: separationForm.pltVolume, days: 5 },
+      { type: 'CRY', enabled: separationForm.cry, volume: separationForm.cryVolume, days: 365 },
+    ];
+
+    compConfig.forEach((cfg) => {
+      if (cfg.enabled) {
+        const component: BloodComponent = {
+          id: generateId(),
+          componentNo: generateComponentNo(cfg.type),
+          componentType: cfg.type,
+          componentTypeName: getComponentTypeName(cfg.type),
+          volume: cfg.volume,
+          bloodType,
+          rhType,
+          donorName: selectedCollection.donorName,
+          sourceCollectionId: selectedCollection.id,
+          sourceBagNo: selectedCollection.bloodBagNo,
+          separationTime: now,
+          expireDate: addDays(new Date(), cfg.days),
+          operator: separationForm.operator,
+          storageLocation: `冷藏库-${cfg.type === 'FFP' || cfg.type === 'CRY' ? '冰冻区' : '常规区'}`,
+          status: 'in_stock',
+        };
+        newComponents.push(component);
+      }
+    });
+
+    if (newComponents.length > 0) {
+      addComponents(newComponents);
+      updateCollection(selectedCollection.id, { status: 'separated' });
+      updateInventory();
+    }
+
+    setSeparationModal(false);
+    setSelectedCollection(null);
+    resetSeparationForm();
+  };
 
   return (
     <div className="page-container">
@@ -175,6 +261,7 @@ export default function Separation() {
                     ? 'bg-success-50/50 border-success-200'
                     : 'bg-white border-slate-200 hover:border-primary-300 hover:shadow-card-hover cursor-pointer'
                 )}
+                onClick={() => !done && handleStartSeparation(col)}
               >
                 <div className="flex items-start justify-between mb-3">
                   <div>
@@ -454,6 +541,209 @@ export default function Separation() {
                 </div>
               </div>
             </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={separationModal}
+        onClose={() => {
+          setSeparationModal(false);
+          setSelectedCollection(null);
+          resetSeparationForm();
+        }}
+        title="成分制备登记"
+        size="2xl"
+        footer={
+          <div className="flex justify-end gap-3">
+            <button
+              className="btn btn-secondary"
+              onClick={() => {
+                setSeparationModal(false);
+                setSelectedCollection(null);
+                resetSeparationForm();
+              }}
+            >
+              取消
+            </button>
+            <button className="btn btn-primary" onClick={handleConfirmSeparation}>
+              确认制备
+            </button>
+          </div>
+        }
+      >
+        {selectedCollection && (
+          <div className="space-y-6">
+            <div className="p-4 rounded-xl bg-primary-50 border border-primary-200">
+              <p className="text-sm font-medium text-primary-700 mb-2">源血液信息</p>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div>
+                  <p className="text-xs text-slate-500">血袋编号</p>
+                  <p className="text-sm font-mono font-semibold text-primary-700">
+                    {selectedCollection.bloodBagNo.slice(0, 12)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-slate-500">献血者</p>
+                  <p className="text-sm font-semibold text-slate-800">
+                    {selectedCollection.donorName}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-slate-500">血型</p>
+                  <p className="text-sm font-semibold text-slate-800">
+                    {getBloodTypeName(selectedCollection.screeningBloodType || 'A')}{' '}
+                    {getRhTypeName(selectedCollection.rhType || 'positive')}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-slate-500">采血量</p>
+                  <p className="text-sm font-semibold text-slate-800">
+                    {selectedCollection.volume} ml
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <p className="text-sm font-semibold text-slate-700 mb-3">选择制备成分</p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {[
+                  {
+                    key: 'rbc',
+                    name: '红细胞悬液',
+                    volumeKey: 'rbcVolume',
+                    color: 'red',
+                    days: 35,
+                  },
+                  {
+                    key: 'ffp',
+                    name: '新鲜冰冻血浆',
+                    volumeKey: 'ffpVolume',
+                    color: 'blue',
+                    days: 365,
+                  },
+                  {
+                    key: 'plt',
+                    name: '单采血小板',
+                    volumeKey: 'pltVolume',
+                    color: 'amber',
+                    days: 5,
+                  },
+                  {
+                    key: 'cry',
+                    name: '冷沉淀',
+                    volumeKey: 'cryVolume',
+                    color: 'purple',
+                    days: 365,
+                  },
+                ].map((item) => (
+                  <label
+                    key={item.key}
+                    className={cn(
+                      'flex flex-col p-4 rounded-xl border-2 cursor-pointer transition-all',
+                      separationForm[item.key as keyof typeof separationForm]
+                        ? 'border-primary-400 bg-primary-50/50'
+                        : 'border-slate-200 hover:border-primary-200 bg-white'
+                    )}
+                  >
+                    <div className="flex items-center justify-between mb-3">
+                      <div className="flex items-center gap-3">
+                        <input
+                          type="checkbox"
+                          className="w-4 h-4 text-primary-600 rounded"
+                          checked={
+                            separationForm[item.key as keyof typeof separationForm] as boolean
+                          }
+                          onChange={(e) =>
+                            setSeparationForm((prev) => ({
+                              ...prev,
+                              [item.key]: e.target.checked,
+                            }))
+                          }
+                        />
+                        <span className="font-semibold text-slate-800">{item.name}</span>
+                      </div>
+                      <span className="text-xs text-slate-500">有效期 {item.days} 天</span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="text-xs text-slate-500">容量:</span>
+                      <input
+                        type="number"
+                        className={cn(
+                          'input w-24 h-8 text-sm',
+                          !separationForm[item.key as keyof typeof separationForm] &&
+                            'bg-slate-50 opacity-60'
+                        )}
+                        value={
+                          separationForm[
+                            item.volumeKey as keyof typeof separationForm
+                          ] as number
+                        }
+                        onChange={(e) =>
+                          setSeparationForm((prev) => ({
+                            ...prev,
+                            [item.volumeKey]: Number(e.target.value),
+                          }))
+                        }
+                        disabled={
+                          !separationForm[item.key as keyof typeof separationForm]
+                        }
+                      />
+                      <span className="text-xs text-slate-500">ml</span>
+                    </div>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <p className="text-sm font-semibold text-slate-700 mb-3">制备人</p>
+              <select
+                className="input"
+                value={separationForm.operator}
+                onChange={(e) =>
+                  setSeparationForm((prev) => ({ ...prev, operator: e.target.value }))
+                }
+              >
+                <option value="李技师">李技师</option>
+                <option value="王技师">王技师</option>
+                <option value="张技师">张技师</option>
+                <option value="刘技师">刘技师</option>
+              </select>
+            </div>
+
+            {separationForm.rbc || separationForm.ffp || separationForm.plt || separationForm.cry ? (
+              <div className="p-4 rounded-xl bg-success-50 border border-success-200">
+                <p className="text-sm font-medium text-success-700 mb-2">制备预览</p>
+                <div className="flex flex-wrap gap-2">
+                  {separationForm.rbc && (
+                    <span className="tag bg-red-100 text-red-700 border-red-200">
+                      红细胞 {separationForm.rbcVolume}ml
+                    </span>
+                  )}
+                  {separationForm.ffp && (
+                    <span className="tag bg-blue-100 text-blue-700 border-blue-200">
+                      血浆 {separationForm.ffpVolume}ml
+                    </span>
+                  )}
+                  {separationForm.plt && (
+                    <span className="tag bg-amber-100 text-amber-700 border-amber-200">
+                      血小板 {separationForm.pltVolume}ml
+                    </span>
+                  )}
+                  {separationForm.cry && (
+                    <span className="tag bg-purple-100 text-purple-700 border-purple-200">
+                      冷沉淀 {separationForm.cryVolume}ml
+                    </span>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="p-4 rounded-xl bg-warning-50 border border-warning-200">
+                <p className="text-sm text-warning-700">请至少选择一种成分进行制备</p>
+              </div>
+            )}
           </div>
         )}
       </Modal>
