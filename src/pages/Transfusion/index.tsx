@@ -149,7 +149,7 @@ export default function Transfusion() {
       return;
     }
     const availableInventory = inventory.filter(
-      (i) => i.componentType === selected.componentType && i.bloodType === selected.bloodType && i.status !== 'expired'
+      (i) => i.componentType === selected.componentType && i.bloodType === selected.bloodType && i.rhType === selected.rhType && i.status !== 'expired'
     );
     const toIssue = availableInventory.slice(0, selected.units);
     if (toIssue.length < selected.units) {
@@ -343,7 +343,7 @@ export default function Transfusion() {
           </Field>
           <Field label="ABO血型 *">
             <select className="select" value={applyForm.bloodType} onChange={(e) => setApplyForm({ ...applyForm, bloodType: e.target.value as BloodType })}>
-              {(['A','B','O','AB'] as const).map((b) => (<option key={b}>{getBloodTypeName(b)}</option>))}
+              {(['A','B','O','AB'] as const).map((b) => (<option key={b} value={b}>{getBloodTypeName(b)}</option>))}
             </select>
           </Field>
           <Field label="Rh血型 *">
@@ -354,7 +354,7 @@ export default function Transfusion() {
           </Field>
           <Field label="血液成分 *">
             <select className="select" value={applyForm.componentType} onChange={(e) => setApplyForm({ ...applyForm, componentType: e.target.value as BloodComponentType })}>
-              {(['RBC','FFP','PLT','CRY'] as const).map((t) => (<option key={t}>{getComponentTypeName(t)}</option>))}
+              {(['RBC','FFP','PLT','CRY'] as const).map((t) => (<option key={t} value={t}>{getComponentTypeName(t)}</option>))}
             </select>
           </Field>
           <Field label="申请数量 *">
@@ -393,14 +393,15 @@ export default function Transfusion() {
               <label className="form-label">可匹配库存（推荐）</label>
               <div className="rounded-xl border border-slate-200 overflow-hidden">
                 <table className="data-table">
-                  <thead><tr><th className="w-8"><input type="checkbox" defaultChecked /></th><th>成分编号</th><th>类型</th><th>血型</th><th>剩余天数</th><th>库位</th></tr></thead>
+                  <thead><tr><th className="w-8"><input type="checkbox" defaultChecked /></th><th>成分编号</th><th>类型</th><th>血型</th><th>Rh</th><th>剩余天数</th><th>库位</th></tr></thead>
                   <tbody>
-                    {inventory.filter((i) => i.componentType === selected.componentType && i.bloodType === selected.bloodType && i.status !== 'expired').slice(0, 4).map((i) => (
+                    {inventory.filter((i) => i.componentType === selected.componentType && i.bloodType === selected.bloodType && i.rhType === selected.rhType && i.status !== 'expired').slice(0, 4).map((i) => (
                       <tr key={i.id}>
                         <td><input type="checkbox" defaultChecked /></td>
                         <td className="font-mono text-xs text-primary-600 font-semibold">{i.componentNo}</td>
                         <td>{i.componentTypeName}</td>
                         <td>{getBloodTypeName(i.bloodType)}</td>
+                        <td>{getRhTypeName(i.rhType)}</td>
                         <td className={cn('font-semibold', i.daysLeft <= 7 ? 'text-warning-600' : 'text-success-600')}>{i.daysLeft}天</td>
                         <td className="font-mono text-xs">{i.location}</td>
                       </tr>
@@ -448,13 +449,14 @@ export default function Transfusion() {
               <h5 className="text-sm font-semibold text-slate-700 mb-3">血液明细核对</h5>
               <div className="rounded-xl border border-slate-200 overflow-hidden">
                 <table className="data-table">
-                  <thead><tr><th>成分编号</th><th>类型</th><th>血型</th><th>规格</th><th>有效期</th><th>库位</th></tr></thead>
+                  <thead><tr><th>成分编号</th><th>类型</th><th>血型</th><th>Rh</th><th>规格</th><th>有效期</th><th>库位</th></tr></thead>
                   <tbody>
-                    {inventory.filter((i) => i.componentType === selected.componentType && i.bloodType === selected.bloodType && i.status !== 'expired').slice(0, selected.units).map((i) => (
+                    {inventory.filter((i) => i.componentType === selected.componentType && i.bloodType === selected.bloodType && i.rhType === selected.rhType && i.status !== 'expired').slice(0, selected.units).map((i) => (
                       <tr key={i.id}>
                         <td className="font-mono text-xs font-semibold text-primary-600">{i.componentNo}</td>
                         <td>{i.componentTypeName}</td>
                         <td>{getBloodTypeName(i.bloodType)}</td>
+                        <td>{getRhTypeName(i.rhType)}</td>
                         <td>{i.volume} ml</td>
                         <td>{i.expireDate}</td>
                         <td className="font-mono text-xs">{i.location}</td>

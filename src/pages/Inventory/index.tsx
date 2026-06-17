@@ -87,6 +87,17 @@ export default function Inventory() {
   const [transferPage, setTransferPage] = useState(1);
   const transferPageSize = 8;
 
+  const filteredTransfers = useMemo(() => {
+    return transfers
+      .filter((t) => !transferSearch || t.transferNo.includes(transferSearch) || t.counterparty.includes(transferSearch) || t.reason.includes(transferSearch))
+      .sort((a, b) => new Date(b.applyTime).getTime() - new Date(a.applyTime).getTime());
+  }, [transfers, transferSearch]);
+
+  const paginatedTransfers = filteredTransfers.slice(
+    (transferPage - 1) * transferPageSize,
+    transferPage * transferPageSize
+  );
+
   const resetTransferForm = () => {
     setTransferForm({
       transferType: 'out',
@@ -135,6 +146,7 @@ export default function Inventory() {
     addTransfer(newTransfer);
     resetTransferForm();
     setTransferModal(false);
+    setTransferPage(1);
   };
 
   const handleApproveTransfer = (id: string) => {
@@ -485,11 +497,7 @@ export default function Inventory() {
                   </tr>
                 </thead>
                 <tbody>
-                  {transfers
-                    .filter((t) => !transferSearch || t.transferNo.includes(transferSearch) || t.counterparty.includes(transferSearch) || t.reason.includes(transferSearch))
-                    .sort((a, b) => new Date(b.applyTime).getTime() - new Date(a.applyTime).getTime())
-                    .slice((transferPage - 1) * transferPageSize, transferPage * transferPageSize)
-                    .map((t) => (
+                  {paginatedTransfers.map((t) => (
                     <tr key={t.id}>
                       <td className="font-mono text-xs font-semibold text-primary-600">{t.transferNo}</td>
                       <td className="text-sm text-slate-700">
@@ -525,7 +533,7 @@ export default function Inventory() {
                 </tbody>
               </table>
             </div>
-            <Pagination current={transferPage} total={transfers.length} pageSize={transferPageSize} onChange={setTransferPage} />
+            <Pagination current={transferPage} total={filteredTransfers.length} pageSize={transferPageSize} onChange={setTransferPage} />
           </div>
         ) : (
           <div>
@@ -815,7 +823,7 @@ export default function Inventory() {
               <label className="form-label">成分类型 *</label>
               <select className="select" value={transferForm.componentType} onChange={(e) => setTransferForm({ ...transferForm, componentType: e.target.value as BloodComponentType })}>
                 {(['RBC', 'FFP', 'PLT', 'CRY'] as const).map((t) => (
-                  <option key={t}>{getComponentTypeName(t)}</option>
+                  <option key={t} value={t}>{getComponentTypeName(t)}</option>
                 ))}
               </select>
             </div>
@@ -823,7 +831,7 @@ export default function Inventory() {
               <label className="form-label">ABO血型 *</label>
               <select className="select" value={transferForm.bloodType} onChange={(e) => setTransferForm({ ...transferForm, bloodType: e.target.value as BloodType })}>
                 {(['A', 'B', 'O', 'AB'] as const).map((b) => (
-                  <option key={b}>{getBloodTypeName(b)}</option>
+                  <option key={b} value={b}>{getBloodTypeName(b)}</option>
                 ))}
               </select>
             </div>

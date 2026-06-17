@@ -128,6 +128,7 @@ export default function Discard() {
     addDiscard(discardRecord);
     setApplyModal(false);
     resetDiscardForm();
+    setPage(1);
   };
 
   const handleApproveDiscard = (record: DiscardRecord) => {
